@@ -26,13 +26,12 @@
     th, td { border: 1px solid #cbd5e1; padding: 0.45rem; vertical-align: middle; }
     th { background: #f1f5f9; text-align: left; }
     .inv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; }
-    .bar { position: sticky; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border-top: 1px solid var(--b); padding: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
-    button { border: 0; border-radius: 8px; padding: 0.65rem 1rem; font-weight: 600; font-size: 0.92rem; cursor: pointer; }
+    .bar { position: sticky; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border-top: 1px solid var(--b); padding: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.65rem; justify-content: center; }
+    button { border: 0; border-radius: 8px; padding: 0.7rem 1.25rem; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
     .btn-pdf { background: var(--pri); color: #fff; }
-    .btn-json { background: var(--ok); color: #fff; }
-    .btn-csv { background: #334155; color: #fff; }
-    .btn-clear { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-    @media print { .bar, .no-print { display: none !important; } body { background: #fff; } .sec { break-inside: avoid; } }
+    .btn-save { background: var(--ok); color: #fff; }
+    .status { font-size: 0.85rem; color: #334155; text-align: center; margin-top: 0.4rem; }
+    @media print { .bar, .no-print, .status { display: none !important; } body { background: #fff; } .sec { break-inside: avoid; } }
   </style>
 </head>
 <body>
@@ -158,13 +157,13 @@
         </div>
       </section>
     </form>
+
+    <div id="estadoGuardado" class="status"></div>
   </div>
 
   <div class="bar">
     <button type="button" class="btn-pdf" id="btnPDF">Guardar / PDF</button>
-    <button type="button" class="btn-json" id="btnJSON">Guardar copia (.json)</button>
-    <button type="button" class="btn-csv" id="btnCSV">Exportar CSV</button>
-    <button type="button" class="btn-clear" id="btnLimpiar">Borrar llenado</button>
+    <button type="button" class="btn-save" id="btnGuardar">Guardar</button>
   </div>
 
   <script>
@@ -201,6 +200,8 @@
     `).join("");
 
     const form = document.getElementById("formRecepcion");
+    const estadoEl = document.getElementById("estadoGuardado");
+
     const calcTotal = () => {
       const mo = parseFloat(document.getElementById("mano_obra").value) || 0;
       const ce = parseFloat(document.getElementById("costo_est").value) || 0;
@@ -208,50 +209,91 @@
     };
     document.querySelectorAll(".calc").forEach(el => el.addEventListener("input", calcTotal));
 
-    function recolectar() {
-      const data = {};
-      new FormData(form).forEach((v, k) => {
-        if (k === "testigos") {
-          data.testigos = data.testigos || [];
-          data.testigos.push(v);
-        } else {
-          data[k] = v;
-        }
-      });
-      return data;
+    function claveDia() {
+      const ahora = new Date();
+      const y = ahora.getFullYear();
+      const m = String(ahora.getMonth() + 1).padStart(2, "0");
+      const d = String(ahora.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
     }
 
-    function descargar(nombre, contenido, mime) {
-      const blob = new Blob([contenido], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = nombre;
-      a.click();
-      URL.revokeObjectURL(url);
+    function escaparCSV(val) {
+      return `"${String(val ?? "").replaceAll('"', '""')}"`;
+    }
+
+    function construirFila() {
+      const fd = new FormData(form);
+      const testigos = fd.getAll("testigos");
+      const otro = (fd.get("testigo_otro") || "").trim();
+      if (otro) testigos.push(`Otro: ${otro}`);
+
+      return {
+        cliente: fd.get("cliente") || "",
+        telefono: fd.get("telefono") || "",
+        rfc: fd.get("rfc") || "",
+        marca: fd.get("marca") || "",
+        modelo: fd.get("modelo") || "",
+        anio: fd.get("anio") || "",
+        color: fd.get("color") || "",
+        placas: fd.get("placas") || "",
+        vin: fd.get("vin") || "",
+        km: fd.get("km") || "",
+        combustible: fd.get("combustible") || "",
+        testigos: testigos.join("; "),
+        motivo: fd.get("motivo") || ""
+      };
+    }
+
+    function actualizarTextoEstado(dia) {
+      const storageKey = `recepciones_excel_${dia}`;
+      const filas = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      estadoEl.textContent = filas.length
+        ? `Registros acumulados hoy (${dia}): ${filas.length}`
+        : "";
     }
 
     document.getElementById("btnPDF").addEventListener("click", () => window.print());
 
-    document.getElementById("btnJSON").addEventListener("click", () => {
-      const d = recolectar();
-      const folio = (d.placas || d.cliente || "orden").replace(/[^a-zA-Z0-9_-]/g, "_");
-      descargar(`recepcion_${folio}_${Date.now()}.json`, JSON.stringify(d, null, 2), "application/json");
+    document.getElementById("btnGuardar").addEventListener("click", () => {
+      const dia = claveDia();
+      const storageKey = `recepciones_excel_${dia}`;
+      const filas = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      const fila = construirFila();
+
+      filas.push(fila);
+      localStorage.setItem(storageKey, JSON.stringify(filas));
+
+      const columnas = [
+        "cliente", "telefono", "rfc",
+        "marca", "modelo", "anio", "color", "placas", "vin", "km", "combustible", "testigos",
+        "motivo"
+      ];
+      const encabezados = [
+        "Nombre o razón social", "Teléfono / WhatsApp", "RFC",
+        "Marca", "Modelo", "Año", "Color", "Placas", "No. de serie (VIN)", "Kilometraje", "Nivel de combustible", "Testigos encendidos",
+        "Motivo de ingreso"
+      ];
+
+      const lineas = [
+        encabezados.map(escaparCSV).join(","),
+        ...filas.map(r => columnas.map(c => escaparCSV(r[c])).join(","))
+      ];
+
+      const csv = "\uFEFF" + lineas.join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `recepciones_${dia}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      form.reset();
+      document.getElementById("total_est").value = "";
+      actualizarTextoEstado(dia);
     });
 
-    document.getElementById("btnCSV").addEventListener("click", () => {
-      const d = recolectar();
-      const keys = Object.keys(d);
-      const row = keys.map(k => `"${String(Array.isArray(d[k]) ? d[k].join("; ") : d[k]).replaceAll('"', '""')}"`).join(",");
-      descargar("recepcion_vehiculos.csv", "\uFEFF" + keys.join(",") + "\n" + row, "text/csv;charset=utf-8;");
-    });
-
-    document.getElementById("btnLimpiar").addEventListener("click", () => {
-      if (confirm("¿Borrar todos los campos del formulario actual?")) {
-        form.reset();
-        document.getElementById("total_est").value = "";
-      }
-    });
+    actualizarTextoEstado(claveDia());
   </script>
 </body>
 </html>
