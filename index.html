@@ -258,6 +258,25 @@
       }[c]));
     }
 
+    function esRegistroVacio(r) {
+      return !String(r.cliente || "").trim() &&
+             !String(r.placas || "").trim() &&
+             !String(r.motivo || "").trim();
+    }
+
+    function coincideConDia(fechaStr, diaISO) {
+      const s = String(fechaStr || "");
+      if (s.startsWith(diaISO)) return true;
+
+      const [y, m, d] = diaISO.split("-").map(Number);
+      const meses = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const mesCorto = meses[(m || 1) - 1];
+      const diaSinCero = String(d || "");
+
+      return s.includes(`${mesCorto} ${diaSinCero} ${y}`) ||
+             s.includes(`${mesCorto} ${String(d).padStart(2, "0")} ${y}`);
+    }
+
     function construirPayload() {
       const fd = new FormData(form);
       const testigos = fd.getAll("testigos");
@@ -310,11 +329,11 @@
     }
 
     async function cargarRegistrosNube(dia, todos) {
-      const url = todos
-        ? APPS_SCRIPT_URL
-        : `${APPS_SCRIPT_URL}?fecha=${encodeURIComponent(dia)}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const base = `${APPS_SCRIPT_URL}?t=${Date.now()}`;
+      const url = todos ? base : `${base}&fecha=${encodeURIComponent(dia)}`;
+      const res = await fetch(url, { cache: "no-store" });
+      const text = await res.text();
+      const data = JSON.parse(text);
       return Array.isArray(data.registros) ? data.registros : [];
     }
 
@@ -351,7 +370,10 @@
       modal.classList.add("open");
 
       try {
-        const registros = await cargarRegistrosNube(dia, todos);
+        const raw = await cargarRegistrosNube(dia, true);
+        const limpios = raw.filter(r => !esRegistroVacio(r));
+        const registros = todos ? limpios : limpios.filter(r => coincideConDia(r.fecha_registro, dia));
+
         tituloModal.textContent = todos
           ? `Todos los registros compartidos — ${registros.length}`
           : `Registros compartidos (${dia}) — ${registros.length}`;
@@ -366,6 +388,11 @@
     btnGuardar.addEventListener("click", async () => {
       const payload = construirPayload();
       const dia = claveDia();
+
+      if (esRegistroVacio(payload)) {
+        estadoEl.textContent = "Captura al menos Cliente, Placas o Motivo antes de guardar.";
+        return;
+      }
 
       btnGuardar.disabled = true;
       estadoEl.textContent = "Guardando en Google Sheets...";
