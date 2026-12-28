@@ -28,16 +28,17 @@
     .inv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; }
     .bar { position: sticky; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border-top: 1px solid var(--b); padding: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.65rem; justify-content: center; z-index: 10; }
     button { border: 0; border-radius: 8px; padding: 0.7rem 1.2rem; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-pdf { background: var(--pri); color: #fff; }
     .btn-save { background: var(--ok); color: #fff; }
     .btn-view { background: var(--dark); color: #fff; }
     .status { font-size: 0.85rem; color: #334155; text-align: center; margin-top: 0.4rem; }
 
-    /* Estilos de la ventana emergente de registros */
+    /* Ventana para ver los registros compartidos */
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 50; align-items: center; justify-content: center; padding: 1rem; }
     .modal-backdrop.open { display: flex; }
-    .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 980px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,.2); }
-    .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1rem; border-bottom: 1px solid #e2e8f0; }
+    .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 1080px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,.2); }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid #e2e8f0; }
     .modal-head h3 { margin: 0; font-size: 1rem; }
     .modal-body { padding: 1rem; overflow: auto; }
     .btn-close { background: #e2e8f0; color: #0f172a; padding: 0.4rem 0.8rem; font-size: 0.88rem; }
@@ -153,7 +154,7 @@
         <h2>Diagnóstico</h2>
         <div class="grid">
           <div><label class="lbl" for="mano_obra">Costo de la mano de obra</label><input id="mano_obra" name="mano_obra" type="number" step="0.01" class="calc" /></div>
-          <div><label class="lbl" for="costo_est">Costo estimado (refacciones/otros)</label><input id="costo_est" name="costo_est" type="number" step="0.01" class="calc" /></div>
+          <div><label class="lbl" for="tipo_cobro_mo">Descripción o tipo de cobro de mano de obra</label><input id="tipo_cobro_mo" name="tipo_cobro_mo" type="text" placeholder="Ej. Por servicio, por hora, destajo..." /></div>
           <div><label class="lbl" for="total_est">Total estimado</label><input id="total_est" name="total_est" type="number" step="0.01" readonly /></div>
           <div><label class="lbl" for="anticipo">Anticipo ($)</label><input id="anticipo" name="anticipo" type="number" step="0.01" /></div>
         </div>
@@ -171,12 +172,17 @@
     <div id="estadoGuardado" class="status"></div>
   </div>
 
-  <!-- Ventana para ver los registros del día -->
+  <!-- Ventana para ver los registros compartidos -->
   <div id="modalRegistros" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h3 id="tituloModal">Registros del día</h3>
-        <button type="button" class="btn-close" id="btnCerrarModal">Cerrar</button>
+        <h3 id="tituloModal">Registros compartidos</h3>
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+          <label style="font-size:0.85rem;display:inline-flex;align-items:center;gap:0.35rem;">
+            <input type="checkbox" id="chkTodosDias" /> Ver todos los días
+          </label>
+          <button type="button" class="btn-close" id="btnCerrarModal">Cerrar</button>
+        </div>
       </div>
       <div class="modal-body" id="contenidoRegistros"></div>
     </div>
@@ -189,6 +195,8 @@
   </div>
 
   <script>
+    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzd98xOHWFGfmSZGKsI-L2bFP0HR1Cayj4ZY1HC2iLGLFR4SGZ3JGfMH-iSIqkbc0F6/exec";
+
     const itemsInv = [
       "Llanta de refacción", "Radio / pantalla", "Gato y maneral", "Tapetes",
       "Llave de ruedas", "Encendedor / cargador", "Herramienta", "Antena",
@@ -226,11 +234,13 @@
     const modal = document.getElementById("modalRegistros");
     const tituloModal = document.getElementById("tituloModal");
     const contenidoRegistros = document.getElementById("contenidoRegistros");
+    const chkTodosDias = document.getElementById("chkTodosDias");
+    const btnGuardar = document.getElementById("btnGuardar");
+    const btnVerRegistros = document.getElementById("btnVerRegistros");
 
     const calcTotal = () => {
       const mo = parseFloat(document.getElementById("mano_obra").value) || 0;
-      const ce = parseFloat(document.getElementById("costo_est").value) || 0;
-      document.getElementById("total_est").value = (mo + ce).toFixed(2);
+      document.getElementById("total_est").value = mo ? mo.toFixed(2) : "";
     };
     document.querySelectorAll(".calc").forEach(el => el.addEventListener("input", calcTotal));
 
@@ -242,23 +252,23 @@
       return `${y}-${m}-${d}`;
     }
 
-    function escaparCSV(val) {
-      return `"${String(val ?? "").replaceAll('"', '""')}"`;
-    }
-
     function escaparHTML(val) {
       return String(val ?? "").replace(/[&<>"']/g, c => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       }[c]));
     }
 
-    function construirFila() {
+    function construirPayload() {
       const fd = new FormData(form);
       const testigos = fd.getAll("testigos");
       const otro = (fd.get("testigo_otro") || "").trim();
       if (otro) testigos.push(`Otro: ${otro}`);
 
+      const ahora = new Date();
+      const fechaRegistro = `${claveDia()} ${String(ahora.getHours()).padStart(2, "0")}:${String(ahora.getMinutes()).padStart(2, "0")}:${String(ahora.getSeconds()).padStart(2, "0")}`;
+
       return {
+        fecha_registro: fechaRegistro,
         cliente: fd.get("cliente") || "",
         telefono: fd.get("telefono") || "",
         rfc: fd.get("rfc") || "",
@@ -271,87 +281,114 @@
         km: fd.get("km") || "",
         combustible: fd.get("combustible") || "",
         testigos: testigos.join("; "),
-        motivo: fd.get("motivo") || ""
+        motivo: fd.get("motivo") || "",
+        mano_obra: fd.get("mano_obra") || "",
+        tipo_cobro_mo: fd.get("tipo_cobro_mo") || "",
+        total_est: fd.get("total_est") || "",
+        anticipo: fd.get("anticipo") || "",
+        pago: fd.get("pago") || ""
       };
     }
 
-    function obtenerFilas(dia) {
-      return JSON.parse(localStorage.getItem(`recepciones_excel_${dia}`) || "[]");
+    function guardarRespaldoLocal(dia, payload) {
+      const key = `recepciones_respaldo_${dia}`;
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      arr.push(payload);
+      localStorage.setItem(key, JSON.stringify(arr));
     }
 
-    function actualizarTextoEstado(dia) {
-      const filas = obtenerFilas(dia);
-      estadoEl.textContent = filas.length
-        ? `Registros acumulados hoy (${dia}): ${filas.length}`
-        : "";
+    async function enviarAGoogleSheets(payload) {
+      const res = await fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      const text = await res.text();
+      let data = {};
+      try { data = JSON.parse(text); } catch (_) { throw new Error("Respuesta inválida del servidor"); }
+      if (!data.ok) throw new Error(data.error || "No se pudo guardar en Google Sheets");
+    }
+
+    async function cargarRegistrosNube(dia, todos) {
+      const url = todos
+        ? APPS_SCRIPT_URL
+        : `${APPS_SCRIPT_URL}?fecha=${encodeURIComponent(dia)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      return Array.isArray(data.registros) ? data.registros : [];
+    }
+
+    function renderTablaRegistros(registros) {
+      if (!registros.length) {
+        contenidoRegistros.innerHTML = "<p>No hay registros para mostrar.</p>";
+        return;
+      }
+      const cols = [
+        ["fecha_registro", "Fecha"],
+        ["cliente", "Cliente"],
+        ["telefono", "Teléfono"],
+        ["marca", "Marca"],
+        ["modelo", "Modelo"],
+        ["placas", "Placas"],
+        ["motivo", "Motivo"],
+        ["mano_obra", "Mano de obra"],
+        ["tipo_cobro_mo", "Tipo de cobro"],
+        ["total_est", "Total"],
+        ["pago", "Pago"]
+      ];
+      const head = cols.map(([, label]) => `<th>${label}</th>`).join("");
+      const body = registros.map((r, i) =>
+        `<tr><td>${i + 1}</td>${cols.map(([k]) => `<td>${escaparHTML(r[k])}</td>`).join("")}</tr>`
+      ).join("");
+      contenidoRegistros.innerHTML = `<div style="overflow-x:auto;"><table><thead><tr><th>#</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    }
+
+    async function abrirModalRegistros() {
+      const dia = claveDia();
+      const todos = chkTodosDias.checked;
+      tituloModal.textContent = todos ? "Todos los registros compartidos" : `Registros compartidos (${dia})`;
+      contenidoRegistros.innerHTML = "<p>Cargando registros desde Google Sheets...</p>";
+      modal.classList.add("open");
+
+      try {
+        const registros = await cargarRegistrosNube(dia, todos);
+        tituloModal.textContent = todos
+          ? `Todos los registros compartidos — ${registros.length}`
+          : `Registros compartidos (${dia}) — ${registros.length}`;
+        renderTablaRegistros(registros);
+      } catch (err) {
+        contenidoRegistros.innerHTML = `<p style="color:#b91c1c;">Error al cargar desde Google Sheets: ${escaparHTML(err.message)}</p>`;
+      }
     }
 
     document.getElementById("btnPDF").addEventListener("click", () => window.print());
 
-    document.getElementById("btnGuardar").addEventListener("click", () => {
+    btnGuardar.addEventListener("click", async () => {
+      const payload = construirPayload();
       const dia = claveDia();
-      const filas = obtenerFilas(dia);
-      filas.push(construirFila());
-      localStorage.setItem(`recepciones_excel_${dia}`, JSON.stringify(filas));
 
-      const columnas = [
-        "cliente", "telefono", "rfc",
-        "marca", "modelo", "anio", "color", "placas", "vin", "km", "combustible", "testigos",
-        "motivo"
-      ];
-      const encabezados = [
-        "Nombre o razón social", "Teléfono / WhatsApp", "RFC",
-        "Marca", "Modelo", "Año", "Color", "Placas", "No. de serie (VIN)", "Kilometraje", "Nivel de combustible", "Testigos encendidos",
-        "Motivo de ingreso"
-      ];
+      btnGuardar.disabled = true;
+      estadoEl.textContent = "Guardando en Google Sheets...";
 
-      const lineas = [
-        encabezados.map(escaparCSV).join(","),
-        ...filas.map(r => columnas.map(c => escaparCSV(r[c])).join(","))
-      ];
-
-      const csv = "\uFEFF" + lineas.join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `recepciones_${dia}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-
-      form.reset();
-      document.getElementById("total_est").value = "";
-      actualizarTextoEstado(dia);
-    });
-
-    document.getElementById("btnVerRegistros").addEventListener("click", () => {
-      const dia = claveDia();
-      const filas = obtenerFilas(dia);
-      tituloModal.textContent = `Registros del día (${dia}) — ${filas.length}`;
-
-      if (!filas.length) {
-        contenidoRegistros.innerHTML = "<p>Aún no hay vehículos guardados hoy.</p>";
-      } else {
-        const cols = [
-          ["cliente", "Cliente"], ["telefono", "Teléfono"], ["rfc", "RFC"],
-          ["marca", "Marca"], ["modelo", "Modelo"], ["anio", "Año"],
-          ["color", "Color"], ["placas", "Placas"], ["vin", "VIN"],
-          ["km", "Km"], ["combustible", "Combustible"], ["testigos", "Testigos"],
-          ["motivo", "Motivo de ingreso"]
-        ];
-        const head = cols.map(([, label]) => `<th>${label}</th>`).join("");
-        const body = filas.map((r, i) =>
-          `<tr><td>${i + 1}</td>${cols.map(([k]) => `<td>${escaparHTML(r[k])}</td>`).join("")}</tr>`
-        ).join("");
-        contenidoRegistros.innerHTML = `<div style="overflow-x:auto;"><table><thead><tr><th>#</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+      try {
+        await enviarAGoogleSheets(payload);
+        guardarRespaldoLocal(dia, payload);
+        form.reset();
+        document.getElementById("total_est").value = "";
+        estadoEl.textContent = `Guardado en la nube (${payload.fecha_registro}). Ya es visible para todos los que tengan el enlace.`;
+      } catch (err) {
+        guardarRespaldoLocal(dia, payload);
+        estadoEl.textContent = `No se pudo sincronizar con Sheets (${err.message}). Quedó un respaldo local en este navegador.`;
+      } finally {
+        btnGuardar.disabled = false;
       }
-      modal.classList.add("open");
     });
+
+    btnVerRegistros.addEventListener("click", abrirModalRegistros);
+    chkTodosDias.addEventListener("change", abrirModalRegistros);
 
     document.getElementById("btnCerrarModal").addEventListener("click", () => modal.classList.remove("open"));
     modal.addEventListener("click", e => { if (e.target === modal) modal.classList.remove("open"); });
-
-    actualizarTextoEstado(claveDia());
   </script>
 </body>
 </html>
