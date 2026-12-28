@@ -26,6 +26,25 @@
     th, td { border: 1px solid #cbd5e1; padding: 0.45rem; vertical-align: middle; text-align: left; }
     th { background: #f1f5f9; }
     .inv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; }
+
+    /* Conceptos dinámicos de mano de obra */
+    .conceptos-list { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.75rem; }
+    .concepto-row {
+      display: grid;
+      grid-template-columns: 1fr 190px auto;
+      gap: 0.65rem;
+      align-items: end;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.65rem;
+    }
+    @media (max-width: 640px) {
+      .concepto-row { grid-template-columns: 1fr; }
+    }
+    .btn-add { background: #e0e7ff; color: #1e3a8a; padding: 0.45rem 0.85rem; font-size: 0.86rem; }
+    .btn-rm { background: #fee2e2; color: #991b1b; padding: 0.5rem 0.75rem; font-size: 0.86rem; }
+
     .bar { position: sticky; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border-top: 1px solid var(--b); padding: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.65rem; justify-content: center; z-index: 10; }
     button { border: 0; border-radius: 8px; padding: 0.7rem 1.2rem; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -34,15 +53,19 @@
     .btn-view { background: var(--dark); color: #fff; }
     .status { font-size: 0.85rem; color: #334155; text-align: center; margin-top: 0.4rem; }
 
-    /* Ventana para ver los registros compartidos */
+    /* Ventana para ver y descargar los registros compartidos */
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 50; align-items: center; justify-content: center; padding: 1rem; }
     .modal-backdrop.open { display: flex; }
     .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 1080px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,.2); }
-    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid #e2e8f0; }
+    .modal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid #e2e8f0; }
     .modal-head h3 { margin: 0; font-size: 1rem; }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .modal-download { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 0.85rem; }
     .modal-body { padding: 1rem; overflow: auto; }
-    .btn-close { background: #e2e8f0; color: #0f172a; padding: 0.4rem 0.8rem; font-size: 0.88rem; }
-    @media print { .bar, .no-print, .status, .modal-backdrop { display: none !important; } body { background: #fff; } .sec { break-inside: avoid; } }
+    .btn-close { background: #e2e8f0; color: #0f172a; padding: 0.45rem 0.85rem; font-size: 0.88rem; }
+    .btn-dl { background: var(--pri); color: #fff; padding: 0.45rem 0.85rem; font-size: 0.88rem; }
+    .btn-dl-json { background: #475569; color: #fff; padding: 0.45rem 0.85rem; font-size: 0.88rem; }
+    @media print { .bar, .no-print, .status, .modal-backdrop, .btn-add, .btn-rm { display: none !important; } body { background: #fff; } .sec { break-inside: avoid; } }
   </style>
 </head>
 <body>
@@ -151,10 +174,14 @@
       </section>
 
       <section class="sec">
-        <h2>Diagnóstico</h2>
-        <div class="grid">
-          <div><label class="lbl" for="mano_obra">Costo de la mano de obra</label><input id="mano_obra" name="mano_obra" type="number" step="0.01" class="calc" /></div>
-          <div><label class="lbl" for="tipo_cobro_mo">Descripción o tipo de cobro de mano de obra</label><input id="tipo_cobro_mo" name="tipo_cobro_mo" type="text" placeholder="Ej. Por servicio, por hora, destajo..." /></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+          <h2 style="margin:0;border:0;padding:0;">Diagnóstico</h2>
+          <button type="button" class="btn-add" id="btnAgregarConcepto">+ Agregar casilla</button>
+        </div>
+
+        <div class="conceptos-list" id="listaConceptos"></div>
+
+        <div class="grid" style="margin-top:0.5rem;">
           <div><label class="lbl" for="total_est">Total estimado</label><input id="total_est" name="total_est" type="number" step="0.01" readonly /></div>
           <div><label class="lbl" for="anticipo">Anticipo ($)</label><input id="anticipo" name="anticipo" type="number" step="0.01" /></div>
         </div>
@@ -172,17 +199,23 @@
     <div id="estadoGuardado" class="status"></div>
   </div>
 
-  <!-- Ventana para ver los registros compartidos -->
+  <!-- Ventana para ver y descargar los registros compartidos -->
   <div id="modalRegistros" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
         <h3 id="tituloModal">Registros compartidos</h3>
-        <div style="display:flex;gap:0.5rem;align-items:center;">
+        <div class="modal-actions">
           <label style="font-size:0.85rem;display:inline-flex;align-items:center;gap:0.35rem;">
             <input type="checkbox" id="chkTodosDias" /> Ver todos los días
           </label>
           <button type="button" class="btn-close" id="btnCerrarModal">Cerrar</button>
         </div>
+      </div>
+      <div class="modal-download">
+        <strong>Descargar:</strong>
+        <button type="button" class="btn-dl" id="btnDescargarCSV" disabled>CSV (Excel)</button>
+        <button type="button" class="btn-dl-json" id="btnDescargarJSON" disabled>JSON</button>
+        <span id="infoDescarga" style="color:#475569;">Sin registros para exportar.</span>
       </div>
       <div class="modal-body" id="contenidoRegistros"></div>
     </div>
@@ -237,12 +270,68 @@
     const chkTodosDias = document.getElementById("chkTodosDias");
     const btnGuardar = document.getElementById("btnGuardar");
     const btnVerRegistros = document.getElementById("btnVerRegistros");
+    const btnDescargarCSV = document.getElementById("btnDescargarCSV");
+    const btnDescargarJSON = document.getElementById("btnDescargarJSON");
+    const infoDescarga = document.getElementById("infoDescarga");
+    const listaConceptos = document.getElementById("listaConceptos");
+    const btnAgregarConcepto = document.getElementById("btnAgregarConcepto");
 
-    const calcTotal = () => {
-      const mo = parseFloat(document.getElementById("mano_obra").value) || 0;
-      document.getElementById("total_est").value = mo ? mo.toFixed(2) : "";
-    };
-    document.querySelectorAll(".calc").forEach(el => el.addEventListener("input", calcTotal));
+    let registrosActuales = [];
+    let etiquetaActual = "";
+
+    function crearFilaConcepto(desc = "", costo = "") {
+      const row = document.createElement("div");
+      row.className = "concepto-row";
+      row.innerHTML = `
+        <div>
+          <label class="lbl">Descripción o tipo de cobro de mano de obra</label>
+          <input type="text" class="mo-desc" placeholder="Ej. Por servicio, por hora, destajo..." value="${escaparHTML(desc)}" />
+        </div>
+        <div>
+          <label class="lbl">Costo de la mano de obra</label>
+          <input type="number" step="0.01" class="mo-costo" placeholder="0.00" value="${escaparHTML(costo)}" />
+        </div>
+        <div>
+          <button type="button" class="btn-rm" title="Eliminar casilla">Quitar</button>
+        </div>
+      `;
+
+      const inputCosto = row.querySelector(".mo-costo");
+      const btnQuitar = row.querySelector(".btn-rm");
+
+      inputCosto.addEventListener("input", calcTotal);
+      btnQuitar.addEventListener("click", () => {
+        if (listaConceptos.children.length > 1) {
+          row.remove();
+        } else {
+          row.querySelector(".mo-desc").value = "";
+          inputCosto.value = "";
+        }
+        calcTotal();
+      });
+
+      listaConceptos.appendChild(row);
+      actualizarBotonesQuitar();
+      calcTotal();
+    }
+
+    function actualizarBotonesQuitar() {
+      const rows = [...listaConceptos.querySelectorAll(".concepto-row")];
+      rows.forEach(r => {
+        const btn = r.querySelector(".btn-rm");
+        btn.disabled = rows.length === 1;
+      });
+    }
+
+    function calcTotal() {
+      const costos = [...listaConceptos.querySelectorAll(".mo-costo")];
+      const total = costos.reduce((acc, el) => acc + (parseFloat(el.value) || 0), 0);
+      document.getElementById("total_est").value = total ? total.toFixed(2) : "";
+      actualizarBotonesQuitar();
+    }
+
+    btnAgregarConcepto.addEventListener("click", () => crearFilaConcepto());
+    crearFilaConcepto();
 
     function claveDia() {
       const ahora = new Date();
@@ -256,6 +345,10 @@
       return String(val ?? "").replace(/[&<>"']/g, c => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       }[c]));
+    }
+
+    function escaparCSV(val) {
+      return `"${String(val ?? "").replaceAll('"', '""')}"`;
     }
 
     function esRegistroVacio(r) {
@@ -283,6 +376,14 @@
       const otro = (fd.get("testigo_otro") || "").trim();
       if (otro) testigos.push(`Otro: ${otro}`);
 
+      const conceptos = [...listaConceptos.querySelectorAll(".concepto-row")].map(r => ({
+        desc: (r.querySelector(".mo-desc").value || "").trim(),
+        costo: (r.querySelector(".mo-costo").value || "").trim()
+      })).filter(c => c.desc || c.costo);
+
+      const tipoCobroMO = conceptos.map(c => c.desc).filter(Boolean).join(" | ");
+      const manoObraTexto = conceptos.map(c => c.costo || "0").join(" + ");
+
       const ahora = new Date();
       const fechaRegistro = `${claveDia()} ${String(ahora.getHours()).padStart(2, "0")}:${String(ahora.getMinutes()).padStart(2, "0")}:${String(ahora.getSeconds()).padStart(2, "0")}`;
 
@@ -301,8 +402,8 @@
         combustible: fd.get("combustible") || "",
         testigos: testigos.join("; "),
         motivo: fd.get("motivo") || "",
-        mano_obra: fd.get("mano_obra") || "",
-        tipo_cobro_mo: fd.get("tipo_cobro_mo") || "",
+        mano_obra: manoObraTexto,
+        tipo_cobro_mo: tipoCobroMO,
         total_est: fd.get("total_est") || "",
         anticipo: fd.get("anticipo") || "",
         pago: fd.get("pago") || ""
@@ -337,6 +438,68 @@
       return Array.isArray(data.registros) ? data.registros : [];
     }
 
+    function actualizarEstadoDescarga(registros, etiqueta) {
+      registrosActuales = registros;
+      etiquetaActual = etiqueta;
+      const hay = registros.length > 0;
+      btnDescargarCSV.disabled = !hay;
+      btnDescargarJSON.disabled = !hay;
+      infoDescarga.textContent = hay
+        ? `Listos ${registros.length} registro(s) (${etiqueta}).`
+        : "Sin registros para exportar.";
+    }
+
+    function descargarArchivo(contenido, nombreArchivo, tipoMime) {
+      const blob = new Blob([contenido], { type: tipoMime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombreArchivo;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    const columnasExport = [
+      ["fecha_registro", "Fecha registro"],
+      ["cliente", "Nombre o razón social"],
+      ["telefono", "Teléfono / WhatsApp"],
+      ["rfc", "RFC"],
+      ["marca", "Marca"],
+      ["modelo", "Modelo"],
+      ["anio", "Año"],
+      ["color", "Color"],
+      ["placas", "Placas"],
+      ["vin", "No. de serie (VIN)"],
+      ["km", "Kilometraje"],
+      ["combustible", "Nivel de combustible"],
+      ["testigos", "Testigos encendidos"],
+      ["motivo", "Motivo de ingreso"],
+      ["tipo_cobro_mo", "Descripción o tipo de cobro de mano de obra"],
+      ["mano_obra", "Costo de la mano de obra"],
+      ["total_est", "Total estimado"],
+      ["anticipo", "Anticipo"],
+      ["pago", "Forma de pago"]
+    ];
+
+    btnDescargarCSV.addEventListener("click", () => {
+      if (!registrosActuales.length) return;
+      const encabezados = columnasExport.map(([, label]) => escaparCSV(label)).join(",");
+      const filas = registrosActuales.map(r =>
+        columnasExport.map(([k]) => escaparCSV(r[k])).join(",")
+      );
+      const csv = "\uFEFF" + [encabezados, ...filas].join("\n");
+      descargarArchivo(csv, `recepciones_${etiquetaActual}.csv`, "text/csv;charset=utf-8;");
+    });
+
+    btnDescargarJSON.addEventListener("click", () => {
+      if (!registrosActuales.length) return;
+      descargarArchivo(
+        JSON.stringify(registrosActuales, null, 2),
+        `recepciones_${etiquetaActual}.json`,
+        "application/json;charset=utf-8;"
+      );
+    });
+
     function renderTablaRegistros(registros) {
       if (!registros.length) {
         contenidoRegistros.innerHTML = "<p>No hay registros para mostrar.</p>";
@@ -350,8 +513,8 @@
         ["modelo", "Modelo"],
         ["placas", "Placas"],
         ["motivo", "Motivo"],
-        ["mano_obra", "Mano de obra"],
         ["tipo_cobro_mo", "Tipo de cobro"],
+        ["mano_obra", "Mano de obra"],
         ["total_est", "Total"],
         ["pago", "Pago"]
       ];
@@ -365,6 +528,8 @@
     async function abrirModalRegistros() {
       const dia = claveDia();
       const todos = chkTodosDias.checked;
+      const etiqueta = todos ? "todos_los_dias" : dia;
+      actualizarEstadoDescarga([], etiqueta);
       tituloModal.textContent = todos ? "Todos los registros compartidos" : `Registros compartidos (${dia})`;
       contenidoRegistros.innerHTML = "<p>Cargando registros desde Google Sheets...</p>";
       modal.classList.add("open");
@@ -377,6 +542,7 @@
         tituloModal.textContent = todos
           ? `Todos los registros compartidos — ${registros.length}`
           : `Registros compartidos (${dia}) — ${registros.length}`;
+        actualizarEstadoDescarga(registros, etiqueta);
         renderTablaRegistros(registros);
       } catch (err) {
         contenidoRegistros.innerHTML = `<p style="color:#b91c1c;">Error al cargar desde Google Sheets: ${escaparHTML(err.message)}</p>`;
@@ -401,6 +567,8 @@
         await enviarAGoogleSheets(payload);
         guardarRespaldoLocal(dia, payload);
         form.reset();
+        listaConceptos.innerHTML = "";
+        crearFilaConcepto();
         document.getElementById("total_est").value = "";
         estadoEl.textContent = `Guardado en la nube (${payload.fecha_registro}). Ya es visible para todos los que tengan el enlace.`;
       } catch (err) {
