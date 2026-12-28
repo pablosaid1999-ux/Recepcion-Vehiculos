@@ -19,6 +19,16 @@
     input[type="text"], input[type="date"], input[type="time"], input[type="number"], textarea {
       width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid #94a3b8; border-radius: 6px; font-size: 0.95rem;
     }
+    /* Quitar flechas de inputs numéricos */
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
     textarea { min-height: 70px; resize: vertical; }
     .checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.9rem; }
     .checks label { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -275,6 +285,13 @@
     const infoDescarga = document.getElementById("infoDescarga");
     const listaConceptos = document.getElementById("listaConceptos");
     const btnAgregarConcepto = document.getElementById("btnAgregarConcepto");
+
+    // Evitar que la rueda del ratón cambie números por accidente
+    document.addEventListener("wheel", e => {
+      if (document.activeElement && document.activeElement.type === "number") {
+        document.activeElement.blur();
+      }
+    }, { passive: true });
 
     let registrosActuales = [];
     let etiquetaActual = "";
